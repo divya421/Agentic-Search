@@ -36,7 +36,8 @@ struct Section: Codable, Hashable {
     }
 }
 
-class ViewController: UIViewController {
+class HomeViewController: UIViewController {
+
     private let collectionView: UICollectionView = {
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
         collectionView.translatesAutoresizingMaskIntoConstraints = false
@@ -60,46 +61,45 @@ class ViewController: UIViewController {
         return label
     }()
 
-    private var generativeModel: GenerativeModel?
+    private var generativeModel: GenerativeModel!
+    // The `Section` and `Recommendation` types are defined at the top of this file.
     private var dataSource: UICollectionViewDiffableDataSource<Section, Recommendation>!
     private var recommendations: [Section] = []
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-
-        presentPopUp()
-    }
+    // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
-
         setupGenerativeModel()
         setupCollectionView()
         setupViews()
         setupDataSource()
     }
 
+    // MARK: - Setup
+
     private func setupGenerativeModel() {
-        FirebaseApp.configure()
+        // Define a structured JSON schema for three sections of content
         let generationConfig = GenerationConfig(
             responseMIMEType: "application/json",
-                    responseSchema: {
-                        Schema.array(items: .object(properties: [
-                            "id": .string(description: "A unique identifier for the section."),
-                            "title": .string(description: "The title of the content rail, like 'Trending Now'."),
-                            "recommendations": .array(items: .object(properties: [
-                                "title": .string(description: "The title of the movie or TV show."),
-                                "genre": .string(description: "The primary genre of the content."),
-                                "explanation": .string(description: "A short, engaging explanation of why the user might like this content."),
-                                // Added a new property for streaming platforms.
-                                "platforms": .array(items: .string(description: "A list of streaming platforms where the content is available, e.g., 'Netflix', 'Disney+', 'Max'."))
-                            ]))
-                        ]))
-                    }()
-                )
+            responseSchema: {
+                Schema.array(items: .object(properties: [
+                    "id": .string(description: "A unique identifier for the section."),
+                    "title": .string(description: "The title of the content rail, like 'Trending Now'."),
+                    "recommendations": .array(items: .object(properties: [
+                        "title": .string(description: "The title of the movie or TV show."),
+                        "genre": .string(description: "The primary genre of the content."),
+                        "explanation": .string(description: "A short, engaging explanation of why the user might like this content."),
+                        // Added a new property for streaming platforms.
+                        "platforms": .array(items: .string(description: "A list of streaming platforms where the content is available, e.g., 'Netflix', 'Disney+', 'Max'."))
+                    ]))
+                ]))
+            }()
+        )
+
         self.generativeModel = FirebaseAI.firebaseAI(backend: .googleAI()).generativeModel(
             modelName: "gemini-2.5-flash-preview-05-20",
-            generationConfig: generationConfig // This is where the configuration should be passed
+            generationConfig: generationConfig
         )
     }
 
@@ -159,6 +159,7 @@ class ViewController: UIViewController {
             label.translatesAutoresizingMaskIntoConstraints = false
             label.textColor = .white
             label.font = .systemFont(ofSize: 36, weight: .bold)
+            // Safely unwrap the section title to avoid a crash.
             label.text = self.recommendations[indexPath.section].title
 
             header.addSubview(label)
@@ -181,7 +182,7 @@ class ViewController: UIViewController {
 
         let section = NSCollectionLayoutSection(group: group)
         section.orthogonalScrollingBehavior = .continuous
-        section.interGroupSpacing = 20
+        section.interGroupSpacing = 40
         section.contentInsets = NSDirectionalEdgeInsets(top: 20, leading: 20, bottom: 20, trailing: 20)
 
         // Add a header to each section
@@ -205,115 +206,60 @@ class ViewController: UIViewController {
         dataSource.apply(snapshot, animatingDifferences: true)
     }
 
-    private func hasUserData() -> Bool {
-        return UserDefaults.standard.data(forKey: "userData") != nil
-    }
-
-    private func getUserData() -> User? {
-        guard let data = UserDefaults.standard.data(forKey: "userData") else {
-            return nil
-        }
-        return try? JSONDecoder().decode(User.self, from: data)
-    }
-
+    // MARK: - Data Fetching
 
     func fetchRecommendations(for user: User) async {
-            // Update UI for loading state.
-            DispatchQueue.main.async {
-                self.activityIndicator.startAnimating()
-                self.errorLabel.text = nil
-                self.recommendations = []
-                self.updateUIWithRecommendations()
-            }
-
-        let generationConfig = GenerationConfig(
-            responseMIMEType: "application/json",
-            responseSchema: {
-                Schema.array(items: .object(properties: [
-                    "id": .string(description: "A unique identifier for the section."),
-                    "title": .string(description: "The title of the content rail, like 'Trending Now'."),
-                    "recommendations": .array(items: .object(properties: [
-                        "title": .string(description: "The title of the movie or TV show."),
-                        "genre": .string(description: "The primary genre of the content."),
-                        "explanation": .string(description: "A short, engaging explanation of why the user might like this content."),
-                        // Added a new property for streaming platforms.
-                        "platforms": .array(items: .string(description: "A list of streaming platforms where the content is available, e.g., 'Netflix', 'Disney+', 'Max'."))
-                    ]))
-                ]))
-            }()
-        )
+        DispatchQueue.main.async {
+            self.activityIndicator.startAnimating()
+            self.errorLabel.text = nil
+            self.recommendations = []
+            self.updateUIWithRecommendations()
+        }
 
         let prompt = """
-                You are a TV and movie recommendation expert. Based on the following user data, provide 3 distinct sets of content recommendations for different categories: "Trending Now in Area", "Most Watched According to age", and "Sugestion base on genre interest". The recommendations should be formatted as a JSON array of objects.
+        You are a TV and movie recommendation expert. Based on the following user data, provide 3 distinct sets of content recommendations for different categories: "Trending Now", "Family Favorites", and "Critically Acclaimed". The recommendations should be formatted as a JSON array of objects.
 
-                User Data:
-                - Age: \(user.age)
-                - Location: \(user.location)
-                - Preferred Genres: \(user.interests.joined(separator: ", "))
+        User Data:
+        - Age: \(user.age)
+        - Location: \(user.location)
+        - Preferred Genres: \(user.interests.joined(separator: ", "))
 
-                Constraints:
-                - Each of the three objects in the top-level array must have an 'id' and 'title'.
-                - The 'title' must be one of the following: "Trending Now", "Most Watched", or "Based on your interest".
-                - Each object must contain a 'recommendations' array with at least 10 items.
-                - Each item in the 'recommendations' array must have 'title', 'genre', and 'explanation' keys.
-                - Additionally, each item must have a "platforms" key which is a string array of streaming services where the content is available (e.g., ["Netflix", "Disney+", "Max"]).
-                - The recommendations must be suitable for the user's age and location.
-                - The output must be a single JSON array, with no other text or formatting.
-                """
-            do {
-                let response = try await generativeModel?.generateContent(prompt)
+        Constraints:
+        - Each of the three objects in the top-level array must have an 'id' and 'title'.
+        - The 'title' must be one of the following: "Trending Now", "Family Favorites", or "Critically Acclaimed".
+        - Each object must contain a 'recommendations' array with at least 5 items.
+        - Each item in the 'recommendations' array must have 'title', 'genre', and 'explanation' keys.
+        - Additionally, each item must have a "platforms" key which is a string array of streaming services where the content is available (e.g., ["Netflix", "Disney+", "Max"]).
+        - The recommendations must be suitable for the user's age and location.
+        - The output must be a single JSON array, with no other text or formatting.
+        """
 
-                if let text = response?.text, let data = text.data(using: .utf8) {
-                    let decodedRecommendations = try JSONDecoder().decode([Section].self, from: data)
-                    self.recommendations = decodedRecommendations
-                    DispatchQueue.main.async {
-                        self.updateUIWithRecommendations()
-                    }
-                    print("@@@ recommendation", recommendations)
-                } else {
-                    DispatchQueue.main.async {
-                        self.errorLabel.text = "Could not get valid recommendations from the API."
-                    }
-                }
-            } catch {
-                print("Error fetching recommendations: \(error)")
+        do {
+            let response = try await generativeModel.generateContent(prompt)
+
+            if let text = response.text, let data = text.data(using: .utf8) {
+                let decodedRecommendations = try JSONDecoder().decode([Section].self, from: data)
+                self.recommendations = decodedRecommendations
                 DispatchQueue.main.async {
-                    self.errorLabel.text = "An error occurred: \(error.localizedDescription)"
+                    self.updateUIWithRecommendations()
+                }
+            } else {
+                DispatchQueue.main.async {
+                    self.errorLabel.text = "Could not get valid recommendations from the API."
                 }
             }
+        } catch {
+            print("Error fetching recommendations: \(error)")
+            DispatchQueue.main.async {
+                self.errorLabel.text = "An error occurred: \(error.localizedDescription)"
+            }
+        }
 
         DispatchQueue.main.async {
             self.activityIndicator.stopAnimating()
         }
-
-            // Update UI for end of loading state.
-        }
-
-    private func presentPopUp() {
-            let popupVC = PopUpViewController()
-            popupVC.modalPresentationStyle = .overFullScreen
-            popupVC.onDataSubmitted = { [weak self] user in
-                // Save the user data to UserDefaults
-                if let encoded = try? JSONEncoder().encode(user) {
-                    UserDefaults.standard.set(encoded, forKey: "userData")
-                }
-                if let user = self?.getUserData() {
-                    print("### user", user)
-                } else {
-                    print("### user nil", user)
-                }
-
-                // Dismiss the popup and fetch recommendations
-                self?.dismiss(animated: true) {
-                    Task {
-                        await self?.fetchRecommendations(for: user)
-                    }
-                }
-            }
-            present(popupVC, animated: true, completion: nil)
-        }
-
+    }
 }
 
-
-
+// ---
+// MARK: - Se
